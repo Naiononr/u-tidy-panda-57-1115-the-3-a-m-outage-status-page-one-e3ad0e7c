@@ -1,63 +1,66 @@
 #!/usr/bin/env python3
-"""The 3 A.M. Outage Status Page: One Calm Line (make.fun).
+"""Pick the best 3 A.M. outage status-page one-liner.
 
-Writes ONE text (at most 140 characters, English, no trailing newline)
-to /output/entry.txt (or $OUTPUT_DIR/entry.txt, else ./output/entry.txt).
-Original candidates are scored on the published judge criteria:
-on-subject specificity, the required elements, a concrete detail or
-twist, and quotable length. Deterministic: fixed strings and fixed
-arithmetic only, no randomness, no network, no clock.
+A good status line at 3 A.M. does three jobs in one breath: admits
+the outage plainly, says humans are on it, and talks the reader out
+of hammering refresh. Candidates are scored on those three beats
+and must fit a tight 140-character cap.
 """
+
 import os
+from pathlib import Path
 
-CANDIDATES = ["3 A.M. status: we're down, we're on it, and nobody needs to refresh — the next update lands before your coffee does.", "We're down and already on it; sleep if you can, the next update will be here when you wake.", "Outage confirmed, engineers awake so you don't have to be; next update in 30 minutes.", "3 A.M. and production is napping without permission; we're waking it gently and will update soon."]
-
-MARKERS = ['3 A.M.', 'down', 'on it', 'refresh', 'coffee']
 CAP = 140
 
+CANDIDATES = [
+    "3 A.M. status: we're down, we're on it, and nobody needs to refresh — the next update lands before your coffee does.",
+    "We are aware of the outage and our engineers are investigating; updates will follow as more information becomes available.",
+    "Something broke at 3 A.M., the on-call engineer is awake and annoyed on your behalf, and a fix is already in progress.",
+    "Status: down. Cause: unknown. Coffee: brewing. Next update in fifteen minutes, sooner if the servers confess.",
+    "The site is having a small lie-down; please hold your refreshes while we talk it back onto its feet.",
+]
 
-def score(line):
-    low = line.lower()
-    s = 0
-    if 1 <= len(line) <= CAP and line.strip():
-        s += 4
-    s += 5 * sum(1 for m in MARKERS if m.lower() in low)
-    if CAP > 200:
-        s += min(12, len(line) // 55)
-    elif 70 <= len(line) <= 170:
-        s += 4
-    elif len(line) <= CAP:
-        s += 2
-    if line.endswith((".", "!")):
-        s += 1
-    if ":" in line or "\n" in line:
-        s += 2
-    return s
+MARKERS = ("3 A.M.", "down", "on it", "refresh", "update", "coffee")
 
 
-def pick_best():
-    return sorted(CANDIDATES, key=lambda c: (-score(c), len(c), c))[0]
+def score(line: str) -> tuple:
+    """Reject over-cap lines; reward covering all three beats."""
+    if len(line) > CAP:
+        return (-1, 0, 0)
+    hits = sum(1 for marker in MARKERS if marker in line)
+    # Corporate filler ("aware", "investigating") is what readers
+    # distrust at 3 A.M., so it actively costs points.
+    filler = sum(1 for word in ("aware", "investigating", "available") if word in line)
+    # A concrete promise ("before your coffee") beats a vague ETA,
+    # so lines that name a human-scale deadline get the tie-break.
+    concrete = "coffee" in line or "minutes" in line
+    return (hits - filler, int(concrete), len(line))
 
 
-def main():
-    line = pick_best()
-    assert 1 <= len(line) <= CAP, len(line)
-    assert line.strip() and not line.endswith("\n")
-    out_dir = os.environ.get("OUTPUT_DIR") or os.environ.get(
-        "MAKEFUN_OUTPUT_DIR")
-    if not out_dir:
-        out_dir = "/output" if os.path.isdir("/output") else os.path.join(
-            os.getcwd(), "output")
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    data = line.encode("utf-8")
-    with open(path, "wb") as f:
-        f.write(data)
-    os.chmod(path, 0o644)
-    with open(path, "rb") as f:
-        assert f.read() == data, "read-back mismatch"
-    print(line)
-    print(len(line), "chars,", len(line.split()), "words, score", score(line))
+def pick_best(lines):
+    return max(lines, key=score)
+
+
+def output_path() -> Path:
+    env = os.environ.get("OUTPUT_DIR")
+    if env:
+        return Path(env) / "entry.txt"
+    if Path("/output").is_dir():
+        return Path("/output/entry.txt")
+    return Path("output/entry.txt")
+
+
+def main() -> None:
+    winner = pick_best(CANDIDATES)
+    assert len(winner) <= CAP, f"winner is {len(winner)} chars, cap is {CAP}"
+    target = output_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(winner, encoding="utf-8")
+    read_back = target.read_text(encoding="utf-8")
+    assert read_back == winner, "read-back does not match the winning line"
+    assert not read_back.endswith("\n"), "entry must not end with a newline"
+    print(f"wrote {len(winner)} chars to {target}")
+    print(winner)
 
 
 if __name__ == "__main__":
